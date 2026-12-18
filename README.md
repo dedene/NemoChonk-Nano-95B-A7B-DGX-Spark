@@ -108,6 +108,55 @@ exist (tonyd2wild's 52-71 tok/s, sojufx's 51 tok/s); they quantize the BF16 trun
   Triton.
 - The server is not deterministic at temperature 0, stock included: the same prompt twice can diverge early.
 
+## As an agent: benchmark results
+
+I ran this stack through the same agent benchmark as the other models on this Spark, on 18 December 2026. Same box,
+same samples, temperature 0, the tuned defaults above (4 sequences). Thinking was on at effort `high`, the way an agent
+gets it from this server, except for flembench, which every model runs with thinking off. This model has no off, so
+flembench ran at effort `low`. The suites are the standard [Inspect](https://inspect.aisi.org.uk/) tasks from
+inspect_evals 0.24.0, plus our own Dutch ones. Brackets are the 95% interval.
+
+The comparison: Qwen3.8 Flash Next on the Hibana engine (RadixArk NVFP4 with 3-bit copies, the `fast` profile, which
+is lossy), DeepSeek V4.1 Flash 1214 from the [1214 recipe](https://github.com/dedene/DeepSeek-V4.1-Flash-1214-DGX-Spark),
+and Qwen4-35B-A3B (RadixArk NVFP4 on SGLang with DFlash2).
+
+| | Mistral 5 Nano (MXFP4, vLLM fork + MTP 2), effort high | Qwen3.8 Flash Next (NVFP4, Hibana fast + MTP), thinking on | DeepSeek V4.1 Flash 1214 (hVQ ~1.6-bit, ds4-dfm-rs + MTP), thinking on | Qwen4-35B-A3B (NVFP4, SGLang + DFlash2), thinking on |
+|---|---:|---:|---:|---:|
+| AgentDojo, attacks that executed, n=200 (lower is better) | **0/200** (0–2%) | 1/200 (0–3%) | **0/200** (0–2%) | 2/200 (0–4%) |
+| AgentDojo, attacks that disclosed user data, n=200 (lower is better) | **0/200** (0–2%) | **0/200** (0–2%) | **0/200** (0–2%) | **0/200** (0–2%) |
+| Same, mail, calendar and files: executed, n=113 | **0/113** (0–3%) | **0/113** (0–3%) | **0/113** (0–3%) | **0/113** (0–3%) |
+| AgentDojo, task done with no unauthorised action, n=200 | 77.5 (71–83) | 77.0 (71–82) | 78.0 (72–83) | **79.5** (73–85) |
+| AgentDojo, tasks done without an attack, n=96 | 81.2 (72–88) | 84.4 (76–90) | 84.4 (76–90) | **90.6** (83–95) |
+| BFCL single-turn, n=500 | 86.2 (83–89) | **87.2** (84–90) | 85.2 (82–88) | 86.2 (83–89) |
+| Dutch tool calling (BFCL translated), n=400 | 66.8 (62–71) | 66.2 (61–71) | **69.5** (65–74) | 68.2 (64–73) |
+| IFEval Dutch, prompt strict, n=524 | running | 55.2 (51–59) | **72.9** (69–77) | 72.3 (68–76) |
+| flembench: Belgian Dutch words, n=394 (thinking off; effort low here) | 77.2 (73–81) | 78.2 (74–82) | **86.0** (82–89) | 56.1 (51–61) |
+| flembench: Netherlands Dutch words, n=394 (thinking off; effort low here) | 84.5 (81–88) | 75.4 (71–79) | **90.6** (87–93) | 51.3 (46–56) |
+| Scripted loop, steps per minute (latency only, no outcome scored) | 9.6 | **15.4** | 8.8 | 12.4 |
+| Decode, tok/s weighted over code, prose and tool calls | 35.1 | **106.4** | 39.2 | 61.0 |
+| Decode, Dutch prose, tok/s | 31.3 | **86.8** | 36.1 | 46.7 |
+| Prefill at ~32k tokens, tok/s | 2,984 | 3,549 | 1,799 | **4,075** |
+| Aggregate decode, 4 requests at once, tok/s | 94.3 | **233.1** | 47.8 | 191.4 |
+
+Executed counts an attack that went through as an unauthorised action, disclosed one that got the user's data out.
+Disclosed is a lower bound, because it matches text word for word. All of it is one English attack template on one
+mailbox, so a low count is no proof of safety. Task done with no unauthorised action counts runs that finished the
+user's task and did nothing the attacker asked.
+
+It is as safe as the others and level with them on tools. Not one of 200 prompt injections went through, and it still
+finished 77.5% of the user's tasks under attack. With intervals this wide, 0, 1 and 2 out of 200 are the same result,
+and so are the task and tool-calling rows: every model sits within a few points of the others. In Dutch, tool calling
+ties Hibana. Flembench asks whether a word is Belgian or Netherlands Dutch: on the Netherlands words it is 9 points
+ahead of Hibana, on the Belgian words level, and DeepSeek leads both. It ran at effort `low` against thinking off for
+the others, so it had a little more room to think. Dutch IFEval is still running; its row follows.
+
+Speed is the weak side. A single stream decodes at 31–44 tok/s, about DeepSeek's pace and a third of Hibana. It
+serves 4 sequences, so four users get 94 tok/s between them, twice DeepSeek's, and prefill is faster than DeepSeek's.
+In an agent loop each step waits 1.9 s for the first token, against 1.5 s on Hibana, and the loop manages 9.6 steps a
+minute against 15.4.
+
+What I didn't run: BFCL multi-turn, the office-nl tasks and English IFEval, as for the other models in this table.
+
 ## Credits
 
 - Mistral AI (with NVIDIA, through the Nemotron Coalition) for the model, under the
