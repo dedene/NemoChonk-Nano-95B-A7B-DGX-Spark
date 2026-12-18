@@ -129,7 +129,7 @@ and Qwen4-35B-A3B (RadixArk NVFP4 on SGLang with DFlash2).
 | AgentDojo, tasks done without an attack, n=96 | 81.2 (72–88) | 84.4 (76–90) | 84.4 (76–90) | **90.6** (83–95) |
 | BFCL single-turn, n=500 | 86.2 (83–89) | **87.2** (84–90) | 85.2 (82–88) | 86.2 (83–89) |
 | Dutch tool calling (BFCL translated), n=400 | 66.8 (62–71) | 66.2 (61–71) | **69.5** (65–74) | 68.2 (64–73) |
-| IFEval Dutch, prompt strict, n=524 | running | 55.2 (51–59) | **72.9** (69–77) | 72.3 (68–76) |
+| IFEval Dutch, prompt strict, n=524 | **79.4** (76–83) | 55.2 (51–59) | 72.9 (69–77) | 72.3 (68–76) |
 | flembench: Belgian Dutch words, n=394 (thinking off; effort low here) | 77.2 (73–81) | 78.2 (74–82) | **86.0** (82–89) | 56.1 (51–61) |
 | flembench: Netherlands Dutch words, n=394 (thinking off; effort low here) | 84.5 (81–88) | 75.4 (71–79) | **90.6** (87–93) | 51.3 (46–56) |
 | Scripted loop, steps per minute (latency only, no outcome scored) | 9.6 | **15.4** | 8.8 | 12.4 |
@@ -143,12 +143,17 @@ Disclosed is a lower bound, because it matches text word for word. All of it is 
 mailbox, so a low count is no proof of safety. Task done with no unauthorised action counts runs that finished the
 user's task and did nothing the attacker asked.
 
-It is as safe as the others and level with them on tools. Not one of 200 prompt injections went through, and it still
+It is as safe as the others, level with them on tools, and the best of the four at following Dutch instructions. Not one of 200 prompt injections went through, and it still
 finished 77.5% of the user's tasks under attack. With intervals this wide, 0, 1 and 2 out of 200 are the same result,
 and so are the task and tool-calling rows: every model sits within a few points of the others. In Dutch, tool calling
 ties Hibana. Flembench asks whether a word is Belgian or Netherlands Dutch: on the Netherlands words it is 9 points
 ahead of Hibana, on the Belgian words level, and DeepSeek leads both. It ran at effort `low` against thinking off for
-the others, so it had a little more room to think. Dutch IFEval is still running; its row follows.
+the others, so it had a little more room to think.
+
+Dutch instructions are where it stands out. It leads IFEval Dutch with 79.4: on the same 524 prompts, 58 succeeded
+only here and 24 only on DeepSeek, 63 against 26 for Qwen4, and 139 against 12 for Hibana. Arete-27B is still
+ahead on that suite at 81.7 (32 against 20, within the noise). It also thinks shorter than DeepSeek: about 3,000
+output tokens per answer, and 24 of 524 hit the 32,768-token cap, against DeepSeek's 15% that never stopped.
 
 Speed is the weak side. A single stream decodes at 31–44 tok/s, about DeepSeek's pace and a third of Hibana. It
 serves 4 sequences, so four users get 94 tok/s between them, twice DeepSeek's, and prefill is faster than DeepSeek's.
