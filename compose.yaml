@@ -1,0 +1,87 @@
+# Mistral 5 Nano (NemoChonk-Nano-95B-A7B-Preview, MXFP4 experts + MXFP8 trunk) on one DGX Spark: `docker compose up
+# -d --wait` builds the patched vLLM fork, downloads the pinned checkpoint and returns once the OpenAI-compatible API
+# on :8888 answers. Settings: see .env.example.
+name: nemochonk-nano-95b
+
+# Mistral's NemoChonk vLLM fork at a pinned commit, laid over the official vLLM nightly of the fork's base commit,
+# with patches for sm_121, spark-bench-kit and speed (Dockerfile, patches/sm121.py). Bump -rN with every change
+# to either, or `up` keeps the old build.
+x-image: &image
+  image: ${VLLM_IMAGE:-nemochonk-nano-95b-vllm:16916ca8-r5}
+  build:
+    context: .
+
+x-pins: &pins
+  MODEL_ID: ${MODEL_ID:-mistralai/NemoChonk-Nano-95B-A7B-Preview}
+  MODEL_REVISION: ${MODEL_REVISION:-734979ee6f2e51b194a223139ce58b00f7a6dde2}
+
+services:
+  # One-shot: fetch the checkpoint (59 GiB, the MTP head included) into the host's Hugging Face cache.
+  # Resumable, and a quick no-op once the files are there.
+  download:
+    <<: *image
+    entrypoint: ["bash", "/download.sh"]
+    environment:
+      <<: *pins
+      HF_TOKEN: ${HF_TOKEN:-}
+    volumes:
+      - ./tools/download.sh:/download.sh:ro
+      - ${HF_CACHE:-~/.cache/huggingface}:/root/.cache/huggingface
+    # The image healthcheck, if any, probes the API port. This service only runs `hf`.
+    healthcheck:
+      disable: true
+
+  nemochonk:
+    <<: *image
+    entrypoint: ["bash", "/serve.sh"]
+    container_name: nemochonk-nano-95b
+    restart: ${RESTART:-no}
+    depends_on:
+      download:
+        condition: service_completed_successfully
+    gpus: all
+    network_mode: host
+    ipc: host
+    shm_size: 16gb
+    ulimits:
+      memlock: -1
+      stack: 67108864
+    environment:
+      <<: *pins
+      SERVED_NAME: ${SERVED_NAME:-nemochonk-nano-95b}
+      ALIAS: ${ALIAS:-local-ai}
+      HOST: ${HOST:-0.0.0.0}
+      PORT: ${PORT:-8888}
+      CONTEXT: ${CONTEXT:-262144}
+      PARALLEL: ${PARALLEL:-4}
+      BATCHED_TOKENS: ${BATCHED_TOKENS:-8192}
+      KV_CACHE_GIB: ${KV_CACHE_GIB:-16}
+      GPU_UTIL: ${GPU_UTIL:-0.8}
+      SPEC: ${SPEC:-mtp}
+      MTP_TOKENS: ${MTP_TOKENS:-2}
+      FAST_MOE_ACT: ${FAST_MOE_ACT:-on}
+      FUSED_MTP_GRAPH: ${FUSED_MTP_GRAPH:-on}
+      GDP_RECUR: ${GDP_RECUR:-on}
+      DRAFT_HEAD: ${DRAFT_HEAD:-fp8}
+      MXFP8_LINEAR: ${MXFP8_LINEAR:-b12x}
+      VISION: ${VISION:-on}
+      REASONING_EFFORT: ${REASONING_EFFORT:-}
+      TEMP: ${TEMP:-1.0}
+      TOP_P: ${TOP_P:-1.0}
+      MIN_P: ${MIN_P:-0.005}
+      API_KEY: ${API_KEY:-}
+      HF_HUB_OFFLINE: "1"
+      VLLM_CACHE_ROOT: /root/.cache/vllm
+    volumes:
+      - ./tools/serve.sh:/serve.sh:ro
+      - ${HF_CACHE:-~/.cache/huggingface}:/root/.cache/huggingface
+      # vLLM compile artifacts, FlashInfer, Humming and Triton caches, so only the first start compiles
+      - ${KERNEL_CACHE:-~/.cache/nemochonk-nano-95b}:/root/.cache
+      - ${KERNEL_CACHE:-~/.cache/nemochonk-nano-95b}/triton:/root/.triton
+    healthcheck:
+      test: ["CMD", "curl", "-fs", "http://127.0.0.1:${PORT:-8888}/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 45m
+      start_interval: 10s
